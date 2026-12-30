@@ -4323,7 +4323,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "State"
+                    "x-full-schema": "State",
+                    "x-selectable": true
                 },
                 "entity": {
                     "type": "object",
@@ -4360,7 +4361,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "Manufacturer"
+                    "x-full-schema": "Manufacturer",
+                    "x-selectable": true
                 },
                 "user": {
                     "type": "object",
@@ -4428,7 +4430,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "Location"
+                    "x-full-schema": "Location",
+                    "x-selectable": true
                 },
                 "type": {
                     "type": "object",
@@ -4443,7 +4446,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "ComputerType"
+                    "x-full-schema": "ComputerType",
+                    "x-selectable": true
                 },
                 "model": {
                     "type": "object",
@@ -4458,7 +4462,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "ComputerModel"
+                    "x-full-schema": "ComputerModel",
+                    "x-selectable": true
                 },
                 "group": {
                     "type": "array",
@@ -4512,7 +4517,8 @@
                             "type": "string",
                             "readOnly": true
                         }
-                    }
+                    },
+                    "x-selectable": true
                 },
                 "autoupdatesystem": {
                     "type": "object",
@@ -4527,7 +4533,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "AutoUpdateSystem"
+                    "x-full-schema": "AutoUpdateSystem",
+                    "x-selectable": true
                 },
                 "is_template": {
                     "type": "boolean",
@@ -21625,6 +21632,22 @@
             "required": [
                 "snmp_version"
             ]
+        },
+        "SelectableValue": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "readOnly": true
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
         },
         "Sensor": {
             "x-itemtype": "DeviceSensor",

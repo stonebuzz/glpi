@@ -40,6 +40,7 @@ use Glpi\DBAL\QueryExpression;
 use Glpi\DBAL\QueryFunction;
 use Glpi\Dropdown\DropdownDefinitionManager;
 use Glpi\Features\AssignableItem;
+use Glpi\Features\AssignableItemInterface;
 use Glpi\Form\Category;
 use Glpi\Plugin\Hooks;
 use Glpi\Search\Provider\SQLProvider;
@@ -2872,6 +2873,66 @@ HTML;
     }
 
     /**
+     * Get the generic criteria that every item must match to be proposed in a dropdown.
+     *
+     * @internal
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function getSelectableItemsCriteria(CommonDBTM $item): array
+    {
+        $table = $item::getTable();
+        $criteria = $item::getSystemSQLCriteria();
+
+        if (Toolbox::hasTrait($item, AssignableItem::class)) {
+            /** @var CommonDBTM&AssignableItemInterface $item */
+            $visibility_criteria = $item::getAssignableVisiblityCriteria();
+            if (count($visibility_criteria)) {
+                $criteria[] = $visibility_criteria;
+            }
+        }
+        if ($item->maybeDeleted()) {
+            $criteria["$table.is_deleted"] = 0;
+        }
+        if ($item->maybeTemplate()) {
+            $criteria["$table.is_template"] = 0;
+        }
+
+        return $criteria;
+    }
+
+    /**
+     * Get the entity criteria applied to the items proposed in a dropdown.
+     *
+     * @internal
+     *
+     * @param int|string|array<int>|null $entity_restrict Entities to use, the active entities are used if null or negative
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function getEntityRestrictCriteria(CommonDBTM $item, int|string|array|null $entity_restrict): array
+    {
+        if (!$item->isEntityAssign()) {
+            return [];
+        }
+
+        // Entities are not really recursive : do not display parents
+        $is_recursive = !($item instanceof Entity) && $item->maybeRecursive();
+
+        if ($entity_restrict !== null && $entity_restrict >= 0) {
+            return getEntitiesRestrictCriteria(
+                $item::getTable(),
+                '',
+                is_array($entity_restrict) ? $entity_restrict : (int) $entity_restrict,
+                $is_recursive
+            );
+        }
+
+        // Private items are not restricted by entity
+        return $item->maybePrivate() ? [] : getEntitiesRestrictCriteria($item::getTable(), '', '', $is_recursive);
+    }
+
+    /**
      * Get dropdown value
      *
      * @param array   $post Posted values
@@ -2933,21 +2994,7 @@ HTML;
             $post['emptylabel'] = Dropdown::EMPTY_VALUE;
         }
 
-        $where = $item->getSystemSQLCriteria();
-
-        if (Toolbox::hasTrait($post['itemtype'], AssignableItem::class)) {
-            $visibility_criteria = $post['itemtype']::getAssignableVisiblityCriteria();
-            if (count($visibility_criteria)) {
-                $where[] = $visibility_criteria;
-            }
-        }
-
-        if ($item->maybeDeleted()) {
-            $where["$table.is_deleted"] = 0;
-        }
-        if ($item->maybeTemplate()) {
-            $where["$table.is_template"] = 0;
-        }
+        $where = self::getSelectableItemsCriteria($item);
 
         if (!isset($post['page'])) {
             $post['page']       = 1;
@@ -3086,28 +3133,16 @@ HTML;
                     $recur = false;
                 }
 
-                if (isset($post["entity_restrict"]) && $post["entity_restrict"] >= 0) {
-                    $where += getEntitiesRestrictCriteria(
-                        $table,
-                        '',
-                        $post["entity_restrict"],
-                        $recur
-                    );
+                $where += self::getEntityRestrictCriteria($item, $post["entity_restrict"] ?? null);
 
+                if (isset($post["entity_restrict"]) && $post["entity_restrict"] >= 0) {
                     if (is_array($post["entity_restrict"]) && (count($post["entity_restrict"]) > 1)) {
                         $multi = true;
                     }
-                } else {
-                    // If private item do not use entity
-                    if (!$item->maybePrivate()) {
-                        $where += getEntitiesRestrictCriteria($table, '', '', $recur);
-
-                        if (count($_SESSION['glpiactiveentities']) > 1) {
-                            $multi = true;
-                        }
-                    } else {
-                        $multi = false;
-                    }
+                } elseif ($item->maybePrivate()) {
+                    $multi = false;
+                } elseif (count($_SESSION['glpiactiveentities']) > 1) {
+                    $multi = true;
                 }
 
                 // Force recursive items to multi entity view
@@ -3412,28 +3447,16 @@ HTML;
             if ($item->isEntityAssign()) {
                 $multi = $item->maybeRecursive();
 
-                if (isset($post["entity_restrict"]) && $post["entity_restrict"] >= 0) {
-                    $where += getEntitiesRestrictCriteria(
-                        $table,
-                        "entities_id",
-                        $post["entity_restrict"],
-                        $multi
-                    );
+                $where += self::getEntityRestrictCriteria($item, $post["entity_restrict"] ?? null);
 
+                if (isset($post["entity_restrict"]) && $post["entity_restrict"] >= 0) {
                     if (is_array($post["entity_restrict"]) && (count($post["entity_restrict"]) > 1)) {
                         $multi = true;
                     }
-                } else {
-                    // Do not use entity if may be private
-                    if (!$item->maybePrivate()) {
-                        $where += getEntitiesRestrictCriteria($table, '', '', $multi);
-
-                        if (count($_SESSION['glpiactiveentities']) > 1) {
-                            $multi = true;
-                        }
-                    } else {
-                        $multi = false;
-                    }
+                } elseif ($item->maybePrivate()) {
+                    $multi = false;
+                } elseif (count($_SESSION['glpiactiveentities']) > 1) {
+                    $multi = true;
                 }
             }
 

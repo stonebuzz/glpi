@@ -105,6 +105,8 @@ final class OpenAPIGenerator
         return [
             'writeOnly', 'readOnly', 'x-full-schema', 'x-introduced', 'x-deprecated', 'x-removed', 'x-itemtype',
             'x-supports-mentions', 'x-label', 'x-right-scope',
+            // The route that uses it does not exist in older versions
+            ...(version_compare($this->api_version, '2.4.0', '>=') ? ['x-selectable'] : []),
         ];
     }
 
@@ -126,6 +128,11 @@ final class OpenAPIGenerator
             if (($key === 'computation' && $parent_key !== 'properties') || (str_starts_with($key, 'x-') && !in_array($key, $to_keep, true))) {
                 // Remove the key from the schema
                 unset($schema[$key]);
+                continue;
+            }
+            if ($key === 'x-selectable') {
+                // The provider is an implementation detail
+                $value = true;
                 continue;
             }
             if (!$in_request_body && $parent_key === 'properties' && $parent_schema !== null) {

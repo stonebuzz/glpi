@@ -1,0 +1,352 @@
+<?php
+
+/**
+ * ---------------------------------------------------------------------
+ *
+ * GLPI - Gestionnaire Libre de Parc Informatique
+ *
+ * http://glpi-project.org
+ *
+ * @copyright 2015-2026 Teclib' and contributors.
+ * @licence   https://www.gnu.org/licenses/gpl-3.0.html
+ *
+ * ---------------------------------------------------------------------
+ *
+ * LICENSE
+ *
+ * This file is part of GLPI.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * ---------------------------------------------------------------------
+ */
+
+namespace tests\units\Glpi\Api\HL\Controller;
+
+use AutoUpdateSystem;
+use Computer;
+use ComputerModel;
+use ComputerType;
+use DropdownTranslation;
+use DropdownVisibility;
+use Entity;
+use Glpi\Api\HL\Middleware\InternalAuthMiddleware;
+use Glpi\Http\Request;
+use Glpi\Tests\HLAPICallAsserter;
+use Glpi\Tests\HLAPITestCase;
+use Location;
+use Manufacturer;
+use Monitor;
+use Network;
+use PHPUnit\Framework\Attributes\DataProvider;
+use State;
+
+class SelectableValuesControllerTest extends HLAPITestCase
+{
+    public function setUp(): void
+    {
+        parent::setUp();
+        $this->loginWeb();
+        $this->api->getRouter()->registerAuthMiddleware(new InternalAuthMiddleware());
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     * @return array{status: int, values: array<mixed>, headers: array<string, mixed>}
+     */
+    private function fetch(string $path, array $parameters = []): array
+    {
+        $request = new Request('GET', '/SelectableValues/' . $path);
+        foreach ($parameters as $name => $value) {
+            $request->setParameter($name, $value);
+        }
+
+        $result = ['status' => 0, 'values' => [], 'headers' => []];
+        $this->api->call($request, static function (HLAPICallAsserter $call) use (&$result): void {
+            $call->response
+                ->status(static function (int $status) use (&$result): void {
+                    $result['status'] = $status;
+                })
+                ->headers(static function (array $headers) use (&$result): void {
+                    $result['headers'] = $headers;
+                })
+                ->jsonContent(static function (array $content) use (&$result): void {
+                    $result['values'] = $content;
+                });
+        }, false);
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     * @return list<string>
+     */
+    private function fetchLabels(string $path, array $parameters = []): array
+    {
+        $result = $this->fetch($path, $parameters);
+        $this->assertContains($result['status'], [200, 206]);
+
+        return array_column($result['values'], 'label');
+    }
+
+    /**
+     * @return iterable<string, array{property: string, itemtype: class-string}>
+     */
+    public static function simplePropertyProvider(): iterable
+    {
+        yield 'manufacturer' => ['property' => 'manufacturer', 'itemtype' => Manufacturer::class];
+        yield 'model' => ['property' => 'model', 'itemtype' => ComputerModel::class];
+        yield 'type' => ['property' => 'type', 'itemtype' => ComputerType::class];
+        yield 'network' => ['property' => 'network', 'itemtype' => Network::class];
+        yield 'autoupdatesystem' => ['property' => 'autoupdatesystem', 'itemtype' => AutoUpdateSystem::class];
+    }
+
+    #[DataProvider('simplePropertyProvider')]
+    public function testSimpleProperty(string $property, string $itemtype): void
+    {
+        $item = $this->createItem($itemtype, ['name' => 'Selectable value']);
+
+        $result = $this->fetch("Computer/$property", ['search' => 'Selectable val']);
+
+        $this->assertSame(200, $result['status']);
+        $this->assertSame(
+            [['type' => $itemtype, 'id' => $item->getID(), 'label' => 'Selectable value']],
+            $result['values']
+        );
+    }
+
+    public function testTreePropertyUsesCompleteName(): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        $parent = $this->createItem(Location::class, ['name' => 'Selectable France', 'entities_id' => $entity_id]);
+        $this->createItem(Location::class, [
+            'name' => 'Paris',
+            'entities_id' => $entity_id,
+            'locations_id' => $parent->getID(),
+        ]);
+
+        $this->assertSame(
+            ['Selectable France', 'Selectable France > Paris'],
+            $this->fetchLabels('Computer/location', ['search' => 'Selectable France', 'entity' => $entity_id])
+        );
+    }
+
+    public function testValuesAreAvailableWithoutRightOnTarget(): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        $this->createItem(Location::class, ['name' => 'Selectable location', 'entities_id' => $entity_id]);
+        $_SESSION['glpiactiveprofile'][Location::$rightname] = 0;
+
+        $this->assertSame(
+            ['Selectable location'],
+            $this->fetchLabels('Computer/location', ['search' => 'Selectable', 'entity' => $entity_id])
+        );
+    }
+
+    public function testCreationRequiresCreateRight(): void
+    {
+        $_SESSION['glpiactiveprofile'][Computer::$rightname] = READ | UPDATE;
+
+        $this->assertSame(403, $this->fetch('Computer/manufacturer')['status']);
+    }
+
+    public function testUpdateRequiresUpdateRight(): void
+    {
+        $computer = $this->createItem(Computer::class, [
+            'name' => 'Computer',
+            'entities_id' => $this->getTestRootEntity(true),
+        ]);
+
+        $_SESSION['glpiactiveprofile'][Computer::$rightname] = READ | CREATE;
+        $this->assertSame(403, $this->fetch('Computer/manufacturer', ['id' => $computer->getID()])['status']);
+
+        $_SESSION['glpiactiveprofile'][Computer::$rightname] = READ | UPDATE;
+        $this->assertSame(200, $this->fetch('Computer/manufacturer', ['id' => $computer->getID(), 'search' => 'none'])['status']);
+    }
+
+    public function testValuesAreRestrictedToEntity(): void
+    {
+        $root_id = $this->getTestRootEntity(true);
+        $child_1_id = getItemByTypeName(Entity::class, '_test_child_1', true);
+        $child_2_id = getItemByTypeName(Entity::class, '_test_child_2', true);
+        $this->createItems(Location::class, [
+            ['name' => 'Selectable root recursive', 'entities_id' => $root_id, 'is_recursive' => 1],
+            ['name' => 'Selectable root only', 'entities_id' => $root_id, 'is_recursive' => 0],
+            ['name' => 'Selectable child 1', 'entities_id' => $child_1_id],
+            ['name' => 'Selectable child 2', 'entities_id' => $child_2_id],
+        ]);
+        $computer = $this->createItem(Computer::class, ['name' => 'Computer', 'entities_id' => $child_1_id]);
+        $expected = ['Selectable child 1', 'Selectable root recursive'];
+
+        $this->assertSame(
+            $expected,
+            $this->fetchLabels('Computer/location', ['search' => 'Selectable', 'entity' => $child_1_id])
+        );
+        $this->assertSame(
+            $expected,
+            $this->fetchLabels('Computer/location', ['search' => 'Selectable', 'id' => $computer->getID()])
+        );
+        $this->assertSame(
+            $expected,
+            $this->fetchLabels('Computer/location', [
+                'search' => 'Selectable',
+                'id' => $computer->getID(),
+                'entity' => $child_2_id,
+            ])
+        );
+    }
+
+    public function testInaccessibleEntityIsRefused(): void
+    {
+        $child_1_id = getItemByTypeName(Entity::class, '_test_child_1', true);
+        $child_2_id = getItemByTypeName(Entity::class, '_test_child_2', true);
+        $this->createItem(Location::class, ['name' => 'Selectable child 2', 'entities_id' => $child_2_id]);
+        $this->setEntity($child_1_id, false);
+
+        $this->assertSame(403, $this->fetch('Computer/location', ['entity' => $child_2_id])['status']);
+        $this->assertSame([], $this->fetchLabels('Computer/location', ['search' => 'Selectable']));
+    }
+
+    public function testPaginationReturnsEachValueOnce(): void
+    {
+        global $DB;
+
+        $names = ['Selectable A', 'Selectable B', 'Selectable B', 'Selectable B', 'Selectable C', null, null];
+        $ids = [];
+        foreach ($names as $name) {
+            $DB->insert(Manufacturer::getTable(), ['name' => $name]);
+            $ids[] = $DB->insertId();
+        }
+
+        $found_ids = [];
+        $parameters = ['limit' => 2];
+        do {
+            $result = $this->fetch('Computer/manufacturer', $parameters);
+            $next_cursor = ((array) ($result['headers']['GLPI-Next-Cursor'] ?? []))[0] ?? null;
+            $this->assertSame($next_cursor === null ? 200 : 206, $result['status']);
+            $this->assertLessThanOrEqual(2, count($result['values']));
+            $found_ids = [...$found_ids, ...array_column($result['values'], 'id')];
+            $parameters['cursor'] = $next_cursor;
+        } while ($next_cursor !== null);
+
+        $this->assertSame(array_unique($found_ids), $found_ids);
+        $this->assertCount(countElementsInTable(Manufacturer::getTable()), $found_ids);
+        $this->assertSame([], array_diff($ids, $found_ids));
+    }
+
+    public function testExcludedValuesAreNotReturned(): void
+    {
+        $excluded = $this->createItem(Manufacturer::class, ['name' => 'Selectable excluded']);
+        $this->createItem(Manufacturer::class, ['name' => 'Selectable kept']);
+
+        $this->assertSame(
+            ['Selectable kept'],
+            $this->fetchLabels('Computer/manufacturer', ['search' => 'Selectable', 'exclude' => [$excluded->getID()]])
+        );
+    }
+
+    public function testStatusIsRestrictedToVisibleStates(): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        [$computer_state, $monitor_state] = $this->createItems(State::class, [
+            ['name' => 'Selectable computer state', 'entities_id' => $entity_id],
+            ['name' => 'Selectable monitor state', 'entities_id' => $entity_id],
+        ]);
+        $this->setVisibleItemtype($computer_state, Computer::class);
+        $this->setVisibleItemtype($monitor_state, Monitor::class);
+
+        $this->assertSame(
+            ['Selectable computer state'],
+            $this->fetchLabels('Computer/status', ['search' => 'Selectable', 'entity' => $entity_id])
+        );
+    }
+
+    private function setVisibleItemtype(State $state, string $visible_itemtype): void
+    {
+        global $DB;
+
+        $DB->delete(DropdownVisibility::getTable(), ['itemtype' => State::class, 'items_id' => $state->getID()]);
+        $DB->insert(DropdownVisibility::getTable(), [
+            'itemtype' => State::class,
+            'items_id' => $state->getID(),
+            'visible_itemtype' => $visible_itemtype,
+            'is_visible' => 1,
+        ]);
+    }
+
+    public function testTranslatedLabels(): void
+    {
+        global $CFG_GLPI;
+
+        $CFG_GLPI['translate_dropdowns'] = 1;
+        [$first, $second] = $this->createItems(ComputerType::class, [
+            ['name' => 'Selectable A'],
+            ['name' => 'Selectable B'],
+        ]);
+        $this->createItems(DropdownTranslation::class, [
+            ['itemtype' => ComputerType::class, 'items_id' => $first->getID(), 'language' => 'fr_FR', 'field' => 'name', 'value' => 'Traduit Z'],
+            ['itemtype' => ComputerType::class, 'items_id' => $second->getID(), 'language' => 'fr_FR', 'field' => 'name', 'value' => 'Traduit Y'],
+        ]);
+        $_SESSION['glpilanguage'] = 'fr_FR';
+        $_SESSION['glpi_dropdowntranslations'] = DropdownTranslation::getAvailableTranslations('fr_FR');
+
+        $this->assertSame(['Traduit Z', 'Traduit Y'], $this->fetchLabels('Computer/type', ['search' => 'Traduit']));
+        $this->assertSame(['Traduit Z', 'Traduit Y'], $this->fetchLabels('Computer/type', ['search' => 'Selectable']));
+    }
+
+    /**
+     * @return iterable<string, array{path: string, parameters: array<string, mixed>, status: int}>
+     */
+    public static function invalidRequestProvider(): iterable
+    {
+        yield 'unknown schema' => ['path' => 'NotASchema/location', 'parameters' => [], 'status' => 404];
+        yield 'unknown property' => ['path' => 'Computer/not_a_property', 'parameters' => [], 'status' => 404];
+        yield 'not selectable property' => ['path' => 'Computer/user', 'parameters' => [], 'status' => 404];
+        yield 'schema without selectable property' => ['path' => 'Monitor/location', 'parameters' => [], 'status' => 404];
+        yield 'unknown item' => ['path' => 'Computer/location', 'parameters' => ['id' => 999999999], 'status' => 404];
+        yield 'invalid id' => ['path' => 'Computer/location', 'parameters' => ['id' => 'abc'], 'status' => 400];
+        yield 'invalid entity' => ['path' => 'Computer/location', 'parameters' => ['entity' => '-1'], 'status' => 400];
+        yield 'invalid limit' => ['path' => 'Computer/location', 'parameters' => ['limit' => '0'], 'status' => 400];
+        yield 'invalid search' => ['path' => 'Computer/location', 'parameters' => ['search' => ['a']], 'status' => 400];
+        yield 'invalid exclusion' => ['path' => 'Computer/location', 'parameters' => ['exclude' => ['a']], 'status' => 400];
+        yield 'invalid cursor' => ['path' => 'Computer/location', 'parameters' => ['cursor' => 'invalid'], 'status' => 400];
+    }
+
+    /**
+     * @param array<string, mixed> $parameters
+     */
+    #[DataProvider('invalidRequestProvider')]
+    public function testInvalidRequest(string $path, array $parameters, int $status): void
+    {
+        $this->assertSame($status, $this->fetch($path, $parameters)['status']);
+    }
+
+    public function testCursorFromAnotherSortOrderIsRefused(): void
+    {
+        $this->createItems(Manufacturer::class, [['name' => 'Selectable A'], ['name' => 'Selectable B']]);
+        $first_page = $this->fetch('Computer/manufacturer', ['search' => 'Selectable', 'limit' => 1]);
+        $cursor = ((array) $first_page['headers']['GLPI-Next-Cursor'])[0];
+
+        $this->assertSame(400, $this->fetch('Computer/location', ['cursor' => $cursor])['status']);
+    }
+
+    public function testRouteIsNotAvailableBeforeVersion24(): void
+    {
+        $this->assertFalse($this->api->hasMatch(
+            (new Request('GET', '/SelectableValues/Computer/location'))->withHeader('GLPI-API-Version', '2.3.0')
+        ));
+        $this->assertTrue($this->api->hasMatch(new Request('GET', '/SelectableValues/Computer/location')));
+    }
+}
