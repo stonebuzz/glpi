@@ -102,19 +102,22 @@ class SelectableValuesControllerTest extends HLAPITestCase
     }
 
     /**
-     * @return iterable<string, array{property: string, itemtype: class-string}>
+     * @return iterable<string, array{property: string, itemtype: class-string, reference_values?: array<string, mixed>}>
      */
     public static function simplePropertyProvider(): iterable
     {
         yield 'manufacturer' => ['property' => 'manufacturer', 'itemtype' => Manufacturer::class];
-        yield 'model' => ['property' => 'model', 'itemtype' => ComputerModel::class];
+        yield 'model' => ['property' => 'model', 'itemtype' => ComputerModel::class, 'reference_values' => ['product_number' => null]];
         yield 'type' => ['property' => 'type', 'itemtype' => ComputerType::class];
         yield 'network' => ['property' => 'network', 'itemtype' => Network::class];
         yield 'autoupdatesystem' => ['property' => 'autoupdatesystem', 'itemtype' => AutoUpdateSystem::class];
     }
 
+    /**
+     * @param array<string, mixed> $reference_values
+     */
     #[DataProvider('simplePropertyProvider')]
-    public function testSimpleProperty(string $property, string $itemtype): void
+    public function testSimpleProperty(string $property, string $itemtype, array $reference_values = []): void
     {
         $item = $this->createItem($itemtype, ['name' => 'Selectable value']);
 
@@ -122,7 +125,7 @@ class SelectableValuesControllerTest extends HLAPITestCase
 
         $this->assertSame(200, $result['status']);
         $this->assertSame(
-            [['type' => $itemtype, 'id' => $item->getID(), 'label' => 'Selectable value']],
+            [['type' => $itemtype, 'id' => $item->getID(), 'label' => 'Selectable value', ...$reference_values]],
             $result['values']
         );
     }
@@ -230,6 +233,59 @@ class SelectableValuesControllerTest extends HLAPITestCase
             ),
             array_column($result['values'], 'entity')
         );
+    }
+
+    /**
+     * @return iterable<string, array{search: string}>
+     */
+    public static function locationReferenceSearchProvider(): iterable
+    {
+        yield 'code' => ['search' => 'REF-01'];
+        yield 'alias' => ['search' => 'Headquarters'];
+    }
+
+    #[DataProvider('locationReferenceSearchProvider')]
+    public function testLocationReferenceFieldsAreReturnedAndSearched(string $search): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        $this->createItems(Location::class, [
+            ['name' => 'Selectable A', 'entities_id' => $entity_id, 'code' => 'REF-01', 'alias' => 'Headquarters'],
+            ['name' => 'Selectable B', 'entities_id' => $entity_id],
+        ]);
+
+        $result = $this->fetch('Computer/location', ['search' => $search, 'entity' => $entity_id]);
+
+        $this->assertSame(['Selectable A'], array_column($result['values'], 'label'));
+        $this->assertSame('REF-01', $result['values'][0]['code']);
+        $this->assertSame('Headquarters', $result['values'][0]['alias']);
+    }
+
+    public function testLocationCodeIsHiddenFromHelpdesk(): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        $this->createItem(Location::class, [
+            'name' => 'Selectable A',
+            'entities_id' => $entity_id,
+            'code' => 'REF-01',
+            'alias' => 'Headquarters',
+        ]);
+        $_SESSION['glpiactiveprofile']['interface'] = 'helpdesk';
+
+        $this->assertSame([], $this->fetchLabels('Computer/location', ['search' => 'REF-01', 'entity' => $entity_id]));
+
+        $result = $this->fetch('Computer/location', ['search' => 'Headquarters', 'entity' => $entity_id]);
+        $this->assertCount(1, $result['values']);
+        $this->assertArrayNotHasKey('code', $result['values'][0]);
+    }
+
+    public function testModelProductNumberIsReturnedAndSearched(): void
+    {
+        $this->createItem(ComputerModel::class, ['name' => 'Selectable model', 'product_number' => 'PN-0042']);
+
+        $result = $this->fetch('Computer/model', ['search' => 'PN-0042']);
+
+        $this->assertSame(['Selectable model'], array_column($result['values'], 'label'));
+        $this->assertSame('PN-0042', $result['values'][0]['product_number']);
     }
 
     public function testInaccessibleEntityIsRefused(): void

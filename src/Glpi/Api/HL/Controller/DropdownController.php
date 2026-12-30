@@ -114,6 +114,7 @@ use ProjectState;
 use ProjectTaskType;
 use ProjectType;
 use RequestType;
+use Session;
 use SoftwareLicenseType;
 use SolutionTemplate;
 use SolutionType;
@@ -176,8 +177,12 @@ final class DropdownController extends AbstractController
                     'type' => Doc\Schema::TYPE_STRING,
                     'readOnly' => true,
                 ],
-                'code' => ['type' => Doc\Schema::TYPE_STRING],
-                'alias' => ['type' => Doc\Schema::TYPE_STRING],
+                'code' => [
+                    'type' => Doc\Schema::TYPE_STRING,
+                    // The web UI does not show the code in the simplified interface
+                    'x-reference' => static fn(): bool => Session::getCurrentInterface() === 'central',
+                ],
+                'alias' => ['type' => Doc\Schema::TYPE_STRING, 'x-reference' => true],
                 'comment' => ['type' => Doc\Schema::TYPE_STRING],
                 'entity' => self::getDropdownTypeSchema(class: Entity::class, full_schema: 'Entity'),
                 'is_recursive' => ['type' => Doc\Schema::TYPE_BOOLEAN],
@@ -1082,7 +1087,7 @@ EOT,
                 ],
                 'name' => ['type' => Doc\Schema::TYPE_STRING],
                 'comment' => ['type' => Doc\Schema::TYPE_STRING],
-                'product_number' => ['type' => Doc\Schema::TYPE_STRING, 'maxLength' => 255],
+                'product_number' => ['type' => Doc\Schema::TYPE_STRING, 'maxLength' => 255, 'x-reference' => true],
                 'weight' => ['type' => Doc\Schema::TYPE_INTEGER, 'minimum' => 0, 'default' => 0],
                 'rack_units' => [
                     'x-field' => 'required_units',

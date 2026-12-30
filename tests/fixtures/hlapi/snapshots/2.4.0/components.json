@@ -4581,7 +4581,8 @@
                 },
                 "product_number": {
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 255,
+                    "x-reference": true
                 },
                 "weight": {
                     "type": "integer",
@@ -12290,10 +12291,12 @@
                     "readOnly": true
                 },
                 "code": {
-                    "type": "string"
+                    "type": "string",
+                    "x-reference": true
                 },
                 "alias": {
-                    "type": "string"
+                    "type": "string",
+                    "x-reference": true
                 },
                 "comment": {
                     "type": "string"
@@ -21645,6 +21648,15 @@
                     "readOnly": true
                 },
                 "label": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "alias": {
+                    "type": "string"
+                },
+                "product_number": {
                     "type": "string"
                 },
                 "entity": {

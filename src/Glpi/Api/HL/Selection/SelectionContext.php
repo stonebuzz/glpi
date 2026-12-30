@@ -45,12 +45,14 @@ final readonly class SelectionContext
      * @param CommonDBTM $item Item being updated, or an empty item on creation
      * @param class-string<CommonDBTM> $target_itemtype
      * @param int $entities_id Entity of the item being created or updated
+     * @param array<string, string> $reference_fields Additional fields to return and search: property name => SQL field of the target table
      * @param list<int> $excluded_ids
      */
     public function __construct(
         public CommonDBTM $item,
         public string $target_itemtype,
         public int $entities_id,
+        public array $reference_fields,
         public string $search,
         public array $excluded_ids,
         public int $limit,

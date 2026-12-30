@@ -40,7 +40,7 @@ namespace Glpi\Api\HL\Selection;
 final readonly class SelectionPage
 {
     /**
-     * @param list<array{type: string, id: int, label: string, entity?: array{id: int, name: string, completename: string}}> $values
+     * @param list<array<string, mixed>> $values
      */
     public function __construct(
         public array $values,

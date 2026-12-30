@@ -125570,7 +125570,7 @@
                 },
                 {
                     "name": "search",
-                    "description": "The text to search in the labels",
+                    "description": "The text to search in the labels and in the properties of the target schema with the `x-reference` extension",
                     "in": "query",
                     "required": false,
                     "schema": {

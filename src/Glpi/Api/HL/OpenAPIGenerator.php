@@ -105,8 +105,8 @@ final class OpenAPIGenerator
         return [
             'writeOnly', 'readOnly', 'x-full-schema', 'x-introduced', 'x-deprecated', 'x-removed', 'x-itemtype',
             'x-supports-mentions', 'x-label', 'x-right-scope',
-            // The route that uses it does not exist in older versions
-            ...(version_compare($this->api_version, '2.4.0', '>=') ? ['x-selectable'] : []),
+            // The route that uses them does not exist in older versions
+            ...(version_compare($this->api_version, '2.4.0', '>=') ? ['x-selectable', 'x-reference'] : []),
         ];
     }
 
@@ -130,8 +130,8 @@ final class OpenAPIGenerator
                 unset($schema[$key]);
                 continue;
             }
-            if ($key === 'x-selectable') {
-                // The provider is an implementation detail
+            if ($key === 'x-selectable' || $key === 'x-reference') {
+                // The provider and the condition are implementation details
                 $value = true;
                 continue;
             }

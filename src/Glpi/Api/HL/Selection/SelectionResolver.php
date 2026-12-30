@@ -50,6 +50,7 @@ final class SelectionResolver
 {
     private const TRANSLATION_ALIAS = 'label_translation';
     private const ENTITY_ALIAS = 'value_entity';
+    private const REFERENCE_PREFIX = 'reference_';
 
     /**
      * @throws APIException
@@ -59,9 +60,10 @@ final class SelectionResolver
         $db = DBConnection::getReadConnection();
         $table = $source->itemtype::getTable();
         $is_translated = Session::haveTranslations($source->itemtype, $source->label_field);
-        $label_fields = [
+        $search_fields = [
             "$table.{$source->label_field}",
             ...($is_translated ? [self::TRANSLATION_ALIAS . '.value'] : []),
+            ...array_map(static fn(string $field): string => "$table.$field", array_values($context->reference_fields)),
         ];
 
         $criteria = [
@@ -74,12 +76,17 @@ final class SelectionResolver
                     self::ENTITY_ALIAS . '.name AS entity_name',
                     self::ENTITY_ALIAS . '.completename AS entity_completename',
                 ] : []),
+                ...array_map(
+                    static fn(string $name, string $field): string => "$table.$field AS " . self::REFERENCE_PREFIX . $name,
+                    array_keys($context->reference_fields),
+                    array_values($context->reference_fields)
+                ),
             ],
             'DISTINCT' => true,
             'FROM'     => $table,
             'WHERE'    => [
                 ...$source->criteria,
-                ...self::getSearchCriteria($context->search, $label_fields),
+                ...self::getSearchCriteria($context->search, $search_fields),
                 ...self::getExclusionCriteria($context->excluded_ids, $table),
                 ...self::getCursorCriteria($context->cursor, $source, $db),
             ],
@@ -101,7 +108,7 @@ final class SelectionResolver
             $criteria['LEFT JOIN'] = $left_joins;
         }
 
-        /** @var list<array{id: int, label: string|null, translated_label?: string|null, entity_id?: int, entity_name?: string|null, entity_completename?: string|null}> $rows */
+        /** @var list<array{id: int, label: string|null, ...<string, mixed>}> $rows */
         $rows = array_values(iterator_to_array($db->request($criteria), false));
         $page_rows = array_slice($rows, 0, $context->limit);
 
@@ -111,6 +118,7 @@ final class SelectionResolver
                     'type'  => $source->itemtype,
                     'id'    => (int) $row['id'],
                     'label' => (string) ($row['translated_label'] ?? $row['label']),
+                    ...self::getReferenceValues($row, $context),
                     ...(isset($row['entity_id']) ? ['entity' => [
                         'id'           => (int) $row['entity_id'],
                         'name'         => (string) ($row['entity_name'] ?? ''),
@@ -120,6 +128,20 @@ final class SelectionResolver
                 $page_rows
             ),
             next_cursor: count($rows) > $context->limit ? self::getNextCursor($page_rows[$context->limit - 1], $source) : null
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function getReferenceValues(array $row, SelectionContext $context): array
+    {
+        $names = array_keys($context->reference_fields);
+
+        return array_combine(
+            $names,
+            array_map(static fn(string $name): mixed => $row[self::REFERENCE_PREFIX . $name], $names)
         );
     }
 

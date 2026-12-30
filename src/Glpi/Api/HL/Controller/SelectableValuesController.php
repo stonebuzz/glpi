@@ -34,6 +34,7 @@
 
 namespace Glpi\Api\HL\Controller;
 
+use Closure;
 use CommonDBTM;
 use Glpi\Api\HL\APIException;
 use Glpi\Api\HL\Doc as Doc;
@@ -72,6 +73,9 @@ final class SelectableValuesController extends AbstractController
                         'readOnly' => true,
                     ],
                     'label' => ['type' => Doc\Schema::TYPE_STRING],
+                    'code' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for locations, in the standard interface'],
+                    'alias' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for locations'],
+                    'product_number' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for models'],
                     'entity' => [
                         'type' => Doc\Schema::TYPE_OBJECT,
                         'description' => 'The entity of the value, only present if the values of this type belong to an entity',
@@ -112,7 +116,7 @@ final class SelectableValuesController extends AbstractController
             new Doc\Parameter(
                 name: 'search',
                 schema: new Doc\Schema(type: Doc\Schema::TYPE_STRING),
-                description: 'The text to search in the labels',
+                description: 'The text to search in the labels and in the properties of the target schema with the `x-reference` extension',
             ),
             new Doc\Parameter(
                 name: 'exclude',
@@ -139,7 +143,7 @@ final class SelectableValuesController extends AbstractController
     )]
     public function listSelectableValues(Request $request): Response
     {
-        $schema = $this->getRequestedSchema($request);
+        $schema = $this->getReadableSchema($request, $request->getAttribute('schema_name'));
         $property = $schema['properties'][$request->getAttribute('property')] ?? null;
         if ($property === null) {
             return self::getNotFoundErrorResponse();
@@ -159,7 +163,12 @@ final class SelectableValuesController extends AbstractController
                 return self::getNotFoundErrorResponse();
             }
 
-            $context = self::createContext($request, $item, $property['x-itemtype']);
+            $context = self::createContext(
+                $request,
+                $item,
+                $property['x-itemtype'],
+                self::getReferenceFields($this->getReadableSchema($request, $property['x-full-schema'] ?? ''))
+            );
             $provider = self::getProvider($property['x-selectable']);
             if (!$provider->isAllowed($context)) {
                 return self::getAccessDeniedErrorResponse();
@@ -181,12 +190,29 @@ final class SelectableValuesController extends AbstractController
     /**
      * @return array<string, mixed>
      */
-    private function getRequestedSchema(Request $request): array
+    private function getReadableSchema(Request $request, string $schema_name): array
     {
         $api_version = Router::normalizeAPIVersion($this->getAPIVersion($request));
-        $schema = Schemas::getInstance($api_version)->getSchema($request->getAttribute('schema_name'));
+        $schema = Schemas::getInstance($api_version)->getSchema($schema_name);
 
         return isset($schema['properties']) ? ResourceAccessor::applyFieldReadRestrictions($schema) : [];
+    }
+
+    /**
+     * @param array<string, mixed> $target_schema
+     * @return array<string, string> SQL fields keyed by property name
+     */
+    private static function getReferenceFields(array $target_schema): array
+    {
+        $fields = [];
+        foreach ($target_schema['properties'] ?? [] as $name => $property) {
+            $is_reference = $property['x-reference'] ?? false;
+            if ($is_reference instanceof Closure ? $is_reference() : $is_reference) {
+                $fields[$name] = $property['x-field'] ?? $name;
+            }
+        }
+
+        return $fields;
     }
 
     /**
@@ -204,9 +230,10 @@ final class SelectableValuesController extends AbstractController
 
     /**
      * @param class-string<CommonDBTM> $target_itemtype
+     * @param array<string, string> $reference_fields
      * @throws APIException
      */
-    private static function createContext(Request $request, CommonDBTM $item, string $target_itemtype): SelectionContext
+    private static function createContext(Request $request, CommonDBTM $item, string $target_itemtype, array $reference_fields): SelectionContext
     {
         $entity = self::getIntegerParameter($request, 'entity', 0) ?? (int) $_SESSION['glpiactive_entity'];
 
@@ -214,6 +241,7 @@ final class SelectableValuesController extends AbstractController
             item: $item,
             target_itemtype: $target_itemtype,
             entities_id: $item->isNewItem() ? $entity : max(0, $item->getEntityID()),
+            reference_fields: $reference_fields,
             search: self::getStringParameter($request, 'search') ?? '',
             excluded_ids: self::getExcludedIds($request),
             limit: min(self::getIntegerParameter($request, 'limit', 1) ?? self::DEFAULT_LIMIT, self::MAX_LIMIT),
