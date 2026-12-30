@@ -117,7 +117,7 @@ final class SelectionResolver
                 static fn(array $row): array => [
                     'type'  => $source->itemtype,
                     'id'    => (int) $row['id'],
-                    'label' => (string) ($row['translated_label'] ?? $row['label']),
+                    'label' => (string) (($row['translated_label'] ?? '') !== '' ? $row['translated_label'] : $row['label']),
                     ...self::getReferenceValues($row, $context),
                     ...(isset($row['entity_id']) ? ['entity' => [
                         'id'           => (int) $row['entity_id'],

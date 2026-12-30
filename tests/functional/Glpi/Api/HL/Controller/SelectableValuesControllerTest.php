@@ -386,6 +386,25 @@ class SelectableValuesControllerTest extends HLAPITestCase
         $this->assertSame(['Traduit Z', 'Traduit Y'], $this->fetchLabels('Computer/type', ['search' => 'Selectable']));
     }
 
+    public function testEmptyTranslationFallsBackToOriginalLabel(): void
+    {
+        global $CFG_GLPI;
+
+        $CFG_GLPI['translate_dropdowns'] = 1;
+        $type = $this->createItem(ComputerType::class, ['name' => 'Selectable type']);
+        $this->createItem(DropdownTranslation::class, [
+            'itemtype' => ComputerType::class,
+            'items_id' => $type->getID(),
+            'language' => 'fr_FR',
+            'field' => 'name',
+            'value' => '',
+        ]);
+        $_SESSION['glpilanguage'] = 'fr_FR';
+        $_SESSION['glpi_dropdowntranslations'] = DropdownTranslation::getAvailableTranslations('fr_FR');
+
+        $this->assertSame(['Selectable type'], $this->fetchLabels('Computer/type', ['search' => 'Selectable type']));
+    }
+
     /**
      * @return iterable<string, array{path: string, parameters: array<string, mixed>, status: int}>
      */

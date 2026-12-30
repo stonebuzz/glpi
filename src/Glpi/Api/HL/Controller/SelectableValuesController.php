@@ -119,7 +119,8 @@ final class SelectableValuesController extends AbstractController
                 description: 'The text to search in the labels and in the properties of the target schema with the `x-reference` extension',
             ),
             new Doc\Parameter(
-                name: 'exclude',
+                // PHP only parses repeated query parameters as an array with the brackets
+                name: 'exclude[]',
                 schema: new Doc\Schema(
                     type: Doc\Schema::TYPE_ARRAY,
                     items: new Doc\Schema(type: Doc\Schema::TYPE_INTEGER, format: Doc\Schema::FORMAT_INTEGER_INT64)

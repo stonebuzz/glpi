@@ -125580,7 +125580,7 @@
                     "example": null
                 },
                 {
-                    "name": "exclude",
+                    "name": "exclude[]",
                     "description": "The IDs of the values to exclude",
                     "in": "query",
                     "required": false,
