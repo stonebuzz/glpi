@@ -126,10 +126,17 @@ final class SelectableValuesController extends AbstractController
     public function listSelectableValues(Request $request): Response
     {
         $schema = $this->getRequestedSchema($request);
-        $property = $schema['properties'][$request->getAttribute('property')] ?? [];
+        $property = $schema['properties'][$request->getAttribute('property')] ?? null;
+        if ($property === null) {
+            return self::getNotFoundErrorResponse();
+        }
+
         $item = getItemForItemtype($schema['x-itemtype'] ?? '');
         if (!$item instanceof CommonDBTM || !($property['x-selectable'] ?? false)) {
-            return self::getNotFoundErrorResponse();
+            return new JSONResponse(
+                self::getErrorResponseBody(self::ERROR_ITEM_NOT_FOUND, 'Not found', 'This property is not selectable'),
+                404
+            );
         }
 
         try {

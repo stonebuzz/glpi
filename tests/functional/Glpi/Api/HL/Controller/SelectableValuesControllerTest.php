@@ -333,6 +333,27 @@ class SelectableValuesControllerTest extends HLAPITestCase
         $this->assertSame($status, $this->fetch($path, $parameters)['status']);
     }
 
+    /**
+     * @return iterable<string, array{path: string, detail: string|null}>
+     */
+    public static function notFoundDetailProvider(): iterable
+    {
+        yield 'property not selectable' => ['path' => 'Computer/user', 'detail' => 'This property is not selectable'];
+        yield 'itemtype not supported yet' => ['path' => 'Monitor/location', 'detail' => 'This property is not selectable'];
+        yield 'unknown property' => ['path' => 'Computer/not_a_property', 'detail' => null];
+        yield 'unknown schema' => ['path' => 'NotASchema/location', 'detail' => null];
+    }
+
+    #[DataProvider('notFoundDetailProvider')]
+    public function testNotFoundDetail(string $path, ?string $detail): void
+    {
+        $result = $this->fetch($path);
+
+        $this->assertSame(404, $result['status']);
+        $this->assertSame('ERROR_ITEM_NOT_FOUND', $result['values']['status']);
+        $this->assertSame($detail, $result['values']['detail']);
+    }
+
     public function testCursorFromAnotherSortOrderIsRefused(): void
     {
         $this->createItems(Manufacturer::class, [['name' => 'Selectable A'], ['name' => 'Selectable B']]);
