@@ -208,6 +208,30 @@ class SelectableValuesControllerTest extends HLAPITestCase
         );
     }
 
+    public function testValuesContainTheirEntity(): void
+    {
+        $root = getItemByTypeName(Entity::class, '_test_root_entity');
+        $child = getItemByTypeName(Entity::class, '_test_child_1');
+        $this->createItems(Location::class, [
+            ['name' => 'Selectable child', 'entities_id' => $child->getID()],
+            ['name' => 'Selectable root', 'entities_id' => $root->getID(), 'is_recursive' => 1],
+        ]);
+
+        $result = $this->fetch('Computer/location', ['search' => 'Selectable', 'entity' => $child->getID()]);
+
+        $this->assertSame(
+            array_map(
+                static fn(Entity $entity): array => [
+                    'id' => $entity->getID(),
+                    'name' => $entity->fields['name'],
+                    'completename' => $entity->fields['completename'],
+                ],
+                [$child, $root]
+            ),
+            array_column($result['values'], 'entity')
+        );
+    }
+
     public function testInaccessibleEntityIsRefused(): void
     {
         $child_1_id = getItemByTypeName(Entity::class, '_test_child_1', true);

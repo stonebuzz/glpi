@@ -66,6 +66,7 @@ class DefaultProvider implements SelectionProvider
         return new SelectionSource(
             itemtype: $target::class,
             label_field: $target instanceof CommonTreeDropdown ? $target::getCompleteNameField() : $target::getNameField(),
+            has_entity: $target->isEntityAssign(),
             criteria: array_values(array_filter([
                 Dropdown::getSelectableItemsCriteria($target),
                 Dropdown::getEntityRestrictCriteria($target, $context->entities_id),

@@ -44,12 +44,14 @@ final readonly class SelectionSource
     /**
      * @param class-string<CommonDBTM> $itemtype
      * @param string $label_field Field of the itemtype table used as label, search field and sort
+     * @param bool $has_entity Whether the values belong to an entity
      * @param array<string, mixed> $left_joins
      * @param list<array<int|string, mixed>> $criteria
      */
     public function __construct(
         public string $itemtype,
         public string $label_field,
+        public bool $has_entity,
         public array $left_joins = [],
         public array $criteria = [],
     ) {}
@@ -63,6 +65,7 @@ final readonly class SelectionSource
         return new self(
             $this->itemtype,
             $this->label_field,
+            $this->has_entity,
             [...$this->left_joins, ...$left_joins],
             [...$this->criteria, $criteria]
         );

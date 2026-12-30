@@ -72,6 +72,20 @@ final class SelectableValuesController extends AbstractController
                         'readOnly' => true,
                     ],
                     'label' => ['type' => Doc\Schema::TYPE_STRING],
+                    'entity' => [
+                        'type' => Doc\Schema::TYPE_OBJECT,
+                        'description' => 'The entity of the value, only present if the values of this type belong to an entity',
+                        'x-full-schema' => 'Entity',
+                        'properties' => [
+                            'id' => [
+                                'type' => Doc\Schema::TYPE_INTEGER,
+                                'format' => Doc\Schema::FORMAT_INTEGER_INT64,
+                                'readOnly' => true,
+                            ],
+                            'name' => ['type' => Doc\Schema::TYPE_STRING],
+                            'completename' => ['type' => Doc\Schema::TYPE_STRING],
+                        ],
+                    ],
                 ],
             ],
         ];

@@ -21646,6 +21646,23 @@
                 },
                 "label": {
                     "type": "string"
+                },
+                "entity": {
+                    "type": "object",
+                    "x-full-schema": "Entity",
+                    "properties": {
+                        "id": {
+                            "type": "integer",
+                            "format": "int64",
+                            "readOnly": true
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "completename": {
+                            "type": "string"
+                        }
+                    }
                 }
             }
         },

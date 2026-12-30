@@ -37,6 +37,7 @@ namespace Glpi\Api\HL\Selection;
 use DBConnection;
 use DBmysql;
 use DropdownTranslation;
+use Entity;
 use Glpi\Api\HL\APIException;
 use Glpi\Api\HL\Search\CursorPagination;
 use Search;
@@ -48,6 +49,7 @@ use Session;
 final class SelectionResolver
 {
     private const TRANSLATION_ALIAS = 'label_translation';
+    private const ENTITY_ALIAS = 'value_entity';
 
     /**
      * @throws APIException
@@ -67,6 +69,11 @@ final class SelectionResolver
                 "$table.id",
                 "$table.{$source->label_field} AS label",
                 ...($is_translated ? [self::TRANSLATION_ALIAS . '.value AS translated_label'] : []),
+                ...($source->has_entity ? [
+                    self::ENTITY_ALIAS . '.id AS entity_id',
+                    self::ENTITY_ALIAS . '.name AS entity_name',
+                    self::ENTITY_ALIAS . '.completename AS entity_completename',
+                ] : []),
             ],
             'DISTINCT' => true,
             'FROM'     => $table,
@@ -85,12 +92,16 @@ final class SelectionResolver
             'LIMIT'    => $context->limit + 1,
         ];
 
-        $left_joins = [...$source->left_joins, ...($is_translated ? self::getTranslationJoin($source) : [])];
+        $left_joins = [
+            ...$source->left_joins,
+            ...($is_translated ? self::getTranslationJoin($source) : []),
+            ...($source->has_entity ? self::getEntityJoin($source) : []),
+        ];
         if ($left_joins !== []) {
             $criteria['LEFT JOIN'] = $left_joins;
         }
 
-        /** @var list<array{id: int, label: string|null, translated_label?: string|null}> $rows */
+        /** @var list<array{id: int, label: string|null, translated_label?: string|null, entity_id?: int, entity_name?: string|null, entity_completename?: string|null}> $rows */
         $rows = array_values(iterator_to_array($db->request($criteria), false));
         $page_rows = array_slice($rows, 0, $context->limit);
 
@@ -100,6 +111,11 @@ final class SelectionResolver
                     'type'  => $source->itemtype,
                     'id'    => (int) $row['id'],
                     'label' => (string) ($row['translated_label'] ?? $row['label']),
+                    ...(isset($row['entity_id']) ? ['entity' => [
+                        'id'           => (int) $row['entity_id'],
+                        'name'         => (string) ($row['entity_name'] ?? ''),
+                        'completename' => (string) ($row['entity_completename'] ?? ''),
+                    ]] : []),
                 ],
                 $page_rows
             ),
@@ -184,6 +200,21 @@ final class SelectionResolver
                             self::TRANSLATION_ALIAS . '.field'    => $source->label_field,
                         ],
                     ],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function getEntityJoin(SelectionSource $source): array
+    {
+        return [
+            Entity::getTable() . ' AS ' . self::ENTITY_ALIAS => [
+                'ON' => [
+                    self::ENTITY_ALIAS            => 'id',
+                    $source->itemtype::getTable() => Entity::getForeignKeyField(),
                 ],
             ],
         ];
