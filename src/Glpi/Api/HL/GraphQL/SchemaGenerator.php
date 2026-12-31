@@ -36,6 +36,7 @@ namespace Glpi\Api\HL\GraphQL;
 
 use Glpi\Api\HL\Schemas;
 use Glpi\Debug\Profiler;
+use GraphQL\Type\Definition\ListOfType;
 use GraphQL\Type\Definition\NamedType;
 use GraphQL\Type\Definition\ObjectType;
 use GraphQL\Type\Definition\Type;
@@ -81,10 +82,12 @@ final readonly class SchemaGenerator
                     if (count(array_keys($arg_type)) !== 1 || !isset($arg_type['type'])) {
                         throw new LogicException("Types in 'x-graphql-query-args' must be an array with a single key 'type'.");
                     }
-                    if (!($arg_type['type'] instanceof NamedType) || !in_array($arg_type['type']->name(), Type::BUILT_IN_SCALAR_NAMES, true)) {
-                        throw new LogicException("Types in 'x-graphql-query-args' can only be instances of built-in scalar types to allow proper serialization.");
+                    $is_list = $arg_type['type'] instanceof ListOfType;
+                    $scalar_type = $is_list ? $arg_type['type']->getWrappedType() : $arg_type['type'];
+                    if (!($scalar_type instanceof NamedType) || !in_array($scalar_type->name(), Type::BUILT_IN_SCALAR_NAMES, true)) {
+                        throw new LogicException("Types in 'x-graphql-query-args' can only be instances of built-in scalar types, or lists of them, to allow proper serialization.");
                     }
-                    $query_args[$arg_name] = $arg_type['type']->name();
+                    $query_args[$arg_name] = ['scalar' => $scalar_type->name(), 'is_list' => $is_list];
                 }
                 $query_schema_info[$schema_name] = [
                     'has_custom_resolver' => $has_custom_resolver,
@@ -100,7 +103,7 @@ final readonly class SchemaGenerator
             if ($schema_info['is_singleton'] ?? false) {
                 // load type from name
                 $query_args = array_map(
-                    static fn($arg_type) => ['type' => Type::builtInScalars()[$arg_type]],
+                    static fn(array $arg_type): array => ['type' => self::loadArgType($arg_type['scalar'], $arg_type['is_list'])],
                     $schema_info['query_args'] ?? []
                 );
                 $query_type_config['fields'][$schema_name] = [
@@ -129,5 +132,12 @@ final readonly class SchemaGenerator
             'query' => new ObjectType($query_type_config),
             'typeLoader' => fn(string $sn): Type => Types::load($sn, $this->api_version),
         ]);
+    }
+
+    private static function loadArgType(string $scalar_name, bool $is_list): Type
+    {
+        $scalar_type = Type::builtInScalars()[$scalar_name];
+
+        return $is_list ? Type::listOf($scalar_type) : $scalar_type;
     }
 }

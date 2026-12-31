@@ -34,61 +34,87 @@
 
 namespace Glpi\Api\HL\Controller;
 
-use Closure;
-use CommonDBTM;
+use Entity;
 use Glpi\Api\HL\APIException;
 use Glpi\Api\HL\Doc as Doc;
-use Glpi\Api\HL\ResourceAccessor;
 use Glpi\Api\HL\Route;
-use Glpi\Api\HL\Router;
 use Glpi\Api\HL\RouteVersion;
-use Glpi\Api\HL\Schemas;
-use Glpi\Api\HL\Search\CursorPagination;
-use Glpi\Api\HL\Selection\DefaultProvider;
-use Glpi\Api\HL\Selection\SelectionContext;
-use Glpi\Api\HL\Selection\SelectionProvider;
-use Glpi\Api\HL\Selection\SelectionResolver;
+use Glpi\Api\HL\Selection\SelectableValuesFinder;
 use Glpi\Http\JSONResponse;
 use Glpi\Http\Request;
 use Glpi\Http\Response;
-use LogicException;
+use GraphQL\Error\UserError;
+use GraphQL\Type\Definition\ResolveInfo;
+use GraphQL\Type\Definition\Type;
+use stdClass;
 
 final class SelectableValuesController extends AbstractController
 {
-    private const DEFAULT_LIMIT = 20;
-    private const MAX_LIMIT = 100;
-
     protected static function getRawKnownSchemas(): array
     {
-        return [
-            'SelectableValue' => [
-                'x-version-introduced' => '2.4.0',
-                'type' => Doc\Schema::TYPE_OBJECT,
-                'description' => 'A value that can be selected for a property',
-                'properties' => [
-                    'type' => ['type' => Doc\Schema::TYPE_STRING],
-                    'id' => [
-                        'type' => Doc\Schema::TYPE_INTEGER,
-                        'format' => Doc\Schema::FORMAT_INTEGER_INT64,
-                        'readOnly' => true,
-                    ],
-                    'label' => ['type' => Doc\Schema::TYPE_STRING],
-                    'code' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for locations, in the standard interface'],
-                    'alias' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for locations'],
-                    'product_number' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for models'],
-                    'entity' => [
-                        'type' => Doc\Schema::TYPE_OBJECT,
-                        'description' => 'The entity of the value, only present if the values of this type belong to an entity',
-                        'x-full-schema' => 'Entity',
-                        'properties' => [
-                            'id' => [
-                                'type' => Doc\Schema::TYPE_INTEGER,
-                                'format' => Doc\Schema::FORMAT_INTEGER_INT64,
-                                'readOnly' => true,
-                            ],
-                            'name' => ['type' => Doc\Schema::TYPE_STRING],
-                            'completename' => ['type' => Doc\Schema::TYPE_STRING],
+        $value_schema = [
+            'x-version-introduced' => '2.4.0',
+            'type' => Doc\Schema::TYPE_OBJECT,
+            'description' => 'A value that can be selected for a property',
+            'properties' => [
+                'type' => ['type' => Doc\Schema::TYPE_STRING],
+                'id' => [
+                    'type' => Doc\Schema::TYPE_INTEGER,
+                    'format' => Doc\Schema::FORMAT_INTEGER_INT64,
+                    'readOnly' => true,
+                ],
+                'label' => ['type' => Doc\Schema::TYPE_STRING],
+                'code' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for locations, in the standard interface'],
+                'alias' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for locations'],
+                'product_number' => ['type' => Doc\Schema::TYPE_STRING, 'description' => 'Only present for models'],
+                'entity' => [
+                    'type' => Doc\Schema::TYPE_OBJECT,
+                    'description' => 'The entity of the value, only present if the values of this type belong to an entity',
+                    'x-itemtype' => Entity::class,
+                    'x-full-schema' => 'Entity',
+                    'properties' => [
+                        'id' => [
+                            'type' => Doc\Schema::TYPE_INTEGER,
+                            'format' => Doc\Schema::FORMAT_INTEGER_INT64,
+                            'readOnly' => true,
                         ],
+                        'name' => ['type' => Doc\Schema::TYPE_STRING],
+                        'completename' => ['type' => Doc\Schema::TYPE_STRING],
+                    ],
+                ],
+            ],
+        ];
+
+        return [
+            'SelectableValue' => $value_schema,
+            'SelectableValues' => [
+                'x-version-introduced' => '2.4.0',
+                'x-singleton' => true,
+                'x-graphql-resolver' => [self::class, 'graphQLResolveSelectableValues'],
+                'x-graphql-query-args' => [
+                    'schema_name' => ['type' => Type::string()],
+                    'property' => ['type' => Type::string()],
+                    'id' => ['type' => Type::int()],
+                    'entity' => ['type' => Type::int()],
+                    'search' => ['type' => Type::string()],
+                    'exclude' => ['type' => Type::listOf(Type::int())],
+                    'limit' => ['type' => Type::int()],
+                    'cursor' => ['type' => Type::string()],
+                ],
+                'type' => Doc\Schema::TYPE_OBJECT,
+                'description' => 'A page of values that can be selected for a property. Only used by the GraphQL API.',
+                'properties' => [
+                    'values' => [
+                        'type' => Doc\Schema::TYPE_ARRAY,
+                        'items' => [
+                            'type' => Doc\Schema::TYPE_OBJECT,
+                            'x-full-schema' => 'SelectableValue',
+                            'properties' => $value_schema['properties'],
+                        ],
+                    ],
+                    'next_cursor' => [
+                        'type' => Doc\Schema::TYPE_STRING,
+                        'description' => 'The cursor of the next page, or null if this is the last one',
                     ],
                 ],
             ],
@@ -129,7 +155,7 @@ final class SelectableValuesController extends AbstractController
             ),
             new Doc\Parameter(
                 name: 'limit',
-                schema: new Doc\Schema(type: Doc\Schema::TYPE_INTEGER, default: self::DEFAULT_LIMIT),
+                schema: new Doc\Schema(type: Doc\Schema::TYPE_INTEGER, default: SelectableValuesFinder::DEFAULT_LIMIT),
                 description: 'The maximum number of values to return, up to 100',
             ),
             new Doc\Parameter(
@@ -144,43 +170,15 @@ final class SelectableValuesController extends AbstractController
     )]
     public function listSelectableValues(Request $request): Response
     {
-        $schema = $this->getReadableSchema($request, $request->getAttribute('schema_name'));
-        $property = $schema['properties'][$request->getAttribute('property')] ?? null;
-        if ($property === null) {
-            return self::getNotFoundErrorResponse();
-        }
-
-        $item = getItemForItemtype($schema['x-itemtype'] ?? '');
-        if (!$item instanceof CommonDBTM || !($property['x-selectable'] ?? false)) {
-            return new JSONResponse(
-                self::getErrorResponseBody(self::ERROR_ITEM_NOT_FOUND, 'Not found', 'This property is not selectable'),
-                404
-            );
-        }
-
         try {
-            $items_id = self::getIntegerParameter($request, 'id', 1);
-            if ($items_id !== null && !$item->getFromDB($items_id)) {
-                return self::getNotFoundErrorResponse();
-            }
-
-            $context = self::createContext(
-                $request,
-                $item,
-                $property['x-itemtype'],
-                self::getReferenceFields($this->getReadableSchema($request, $property['x-full-schema'] ?? ''))
+            $page = SelectableValuesFinder::find(
+                $request->getAttribute('schema_name'),
+                $request->getAttribute('property'),
+                $request->getParameters(),
+                $this->getAPIVersion($request)
             );
-            $provider = self::getProvider($property['x-selectable']);
-            if (!$provider->isAllowed($context)) {
-                return self::getAccessDeniedErrorResponse();
-            }
-
-            $page = SelectionResolver::resolve($provider->getSource($context), $context);
         } catch (APIException $e) {
-            return new JSONResponse(
-                self::getErrorResponseBody(self::ERROR_INVALID_PARAMETER, $e->getUserMessage(), $e->getDetails()),
-                400
-            );
+            return self::getErrorResponse($e);
         }
 
         return $page->next_cursor === null
@@ -189,132 +187,57 @@ final class SelectableValuesController extends AbstractController
     }
 
     /**
+     * @param array<string, mixed>|null $source
+     * @param array<string, mixed> $args
+     * @return mixed The page for the query itself, or the value of one of the fields of the page
+     * @throws UserError
+     */
+    public static function graphQLResolveSelectableValues(?array $source, array $args, stdClass $context, ResolveInfo $info): mixed
+    {
+        // GraphQL also uses this resolver for the fields of the page
+        if ($source !== null) {
+            return $source[$info->fieldName];
+        }
+
+        try {
+            $page = SelectableValuesFinder::find(
+                $args['schema_name'] ?? '',
+                $args['property'] ?? '',
+                $args,
+                $context->api_version
+            );
+        } catch (APIException $e) {
+            throw new UserError(is_string($e->getDetails()) ? $e->getDetails() : $e->getUserMessage(), $e->getCode(), $e);
+        }
+
+        return [
+            'values' => array_map(self::formatValueForGraphQL(...), $page->values),
+            'next_cursor' => $page->next_cursor,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $value
      * @return array<string, mixed>
      */
-    private function getReadableSchema(Request $request, string $schema_name): array
+    private static function formatValueForGraphQL(array $value): array
     {
-        $api_version = Router::normalizeAPIVersion($this->getAPIVersion($request));
-        $schema = Schemas::getInstance($api_version)->getSchema($schema_name);
-
-        return isset($schema['properties']) ? ResourceAccessor::applyFieldReadRestrictions($schema) : [];
+        // The default resolver loads linked items from the ID found under this key
+        return isset($value['entity']) ? $value + ['entity' . chr(0x1F) . 'id' => $value['entity']['id']] : $value;
     }
 
-    /**
-     * @param array<string, mixed> $target_schema
-     * @return array<string, string> SQL fields keyed by property name
-     */
-    private static function getReferenceFields(array $target_schema): array
+    private static function getErrorResponse(APIException $e): Response
     {
-        $fields = [];
-        foreach ($target_schema['properties'] ?? [] as $name => $property) {
-            $is_reference = $property['x-reference'] ?? false;
-            if ($is_reference instanceof Closure ? $is_reference() : $is_reference) {
-                $fields[$name] = $property['x-field'] ?? $name;
-            }
-        }
-
-        return $fields;
-    }
-
-    /**
-     * @param true|array{provider?: class-string<SelectionProvider>} $selectable
-     */
-    private static function getProvider(true|array $selectable): SelectionProvider
-    {
-        $provider_class = $selectable['provider'] ?? DefaultProvider::class;
-        if (!is_a($provider_class, SelectionProvider::class, true)) {
-            throw new LogicException(sprintf('`%s` is not a valid selection provider.', $provider_class));
-        }
-
-        return new $provider_class();
-    }
-
-    /**
-     * @param class-string<CommonDBTM> $target_itemtype
-     * @param array<string, string> $reference_fields
-     * @throws APIException
-     */
-    private static function createContext(Request $request, CommonDBTM $item, string $target_itemtype, array $reference_fields): SelectionContext
-    {
-        $entity = self::getIntegerParameter($request, 'entity', 0) ?? (int) $_SESSION['glpiactive_entity'];
-
-        return new SelectionContext(
-            item: $item,
-            target_itemtype: $target_itemtype,
-            entities_id: $item->isNewItem() ? $entity : max(0, $item->getEntityID()),
-            reference_fields: $reference_fields,
-            search: self::getStringParameter($request, 'search') ?? '',
-            excluded_ids: self::getExcludedIds($request),
-            limit: min(self::getIntegerParameter($request, 'limit', 1) ?? self::DEFAULT_LIMIT, self::MAX_LIMIT),
-            cursor: self::getCursor($request),
-        );
-    }
-
-    /**
-     * @throws APIException
-     */
-    private static function getCursor(Request $request): ?string
-    {
-        $cursor = self::getStringParameter($request, 'cursor');
-        if ($cursor !== null && CursorPagination::decodeCursorToken($cursor)['type'] !== CursorPagination::TYPE_NEXT) {
-            throw self::getInvalidParameterException('cursor');
-        }
-
-        return $cursor;
-    }
-
-    /**
-     * @return list<int>
-     * @throws APIException
-     */
-    private static function getExcludedIds(Request $request): array
-    {
-        $ids = $request->getParameter('exclude') ?? [];
-        if (!is_array($ids)) {
-            throw self::getInvalidParameterException('exclude');
-        }
-
-        return array_map(
-            static fn(mixed $id): int => self::toInteger($id, 1) ?? throw self::getInvalidParameterException('exclude'),
-            array_values($ids)
-        );
-    }
-
-    /**
-     * @throws APIException
-     */
-    private static function getStringParameter(Request $request, string $name): ?string
-    {
-        $value = $request->getParameter($name);
-        if ($value !== null && !is_string($value)) {
-            throw self::getInvalidParameterException($name);
-        }
-
-        return $value === '' ? null : $value;
-    }
-
-    /**
-     * @throws APIException
-     */
-    private static function getIntegerParameter(Request $request, string $name, int $minimum): ?int
-    {
-        $value = $request->getParameter($name);
-
-        return $value === null ? null : (self::toInteger($value, $minimum) ?? throw self::getInvalidParameterException($name));
-    }
-
-    private static function toInteger(mixed $value, int $minimum): ?int
-    {
-        return filter_var($value, FILTER_VALIDATE_INT, [
-            'flags' => FILTER_NULL_ON_FAILURE,
-            'options' => ['min_range' => $minimum],
-        ]);
-    }
-
-    private static function getInvalidParameterException(string $name): APIException
-    {
-        $message = sprintf('Invalid value for the `%s` parameter', $name);
-
-        return new APIException(message: $message, user_message: $message, code: 400);
+        return match ($e->getCode()) {
+            403 => self::getAccessDeniedErrorResponse(),
+            404 => new JSONResponse(
+                self::getErrorResponseBody(self::ERROR_ITEM_NOT_FOUND, $e->getUserMessage(), $e->getDetails()),
+                404
+            ),
+            default => new JSONResponse(
+                self::getErrorResponseBody(self::ERROR_INVALID_PARAMETER, $e->getUserMessage(), $e->getDetails()),
+                400
+            ),
+        };
     }
 }

@@ -41,6 +41,7 @@ use ComputerType;
 use DropdownTranslation;
 use DropdownVisibility;
 use Entity;
+use Glpi\Api\HL\GraphQL\SchemaGenerator;
 use Glpi\Api\HL\Middleware\InternalAuthMiddleware;
 use Glpi\Http\Request;
 use Glpi\Tests\HLAPICallAsserter;
@@ -51,6 +52,8 @@ use Monitor;
 use Network;
 use PHPUnit\Framework\Attributes\DataProvider;
 use State;
+
+use function Safe\json_decode;
 
 class SelectableValuesControllerTest extends HLAPITestCase
 {
@@ -468,5 +471,230 @@ class SelectableValuesControllerTest extends HLAPITestCase
             (new Request('GET', '/SelectableValues/Computer/location'))->withHeader('GLPI-API-Version', '2.3.0')
         ));
         $this->assertTrue($this->api->hasMatch(new Request('GET', '/SelectableValues/Computer/location')));
+    }
+
+    /**
+     * @return array{data?: array<string, mixed>, errors?: list<array<string, mixed>>}
+     */
+    private function queryGraphQL(string $query): array
+    {
+        $response = $this->graphql->getRouter()->handleRequest(new Request('POST', '/GraphQL', [], $query));
+
+        return json_decode((string) $response->getBody(), true);
+    }
+
+    public function testGraphQLReturnsValuesWithReferenceFields(): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        $location = $this->createItem(Location::class, [
+            'name' => 'Selectable A',
+            'entities_id' => $entity_id,
+            'code' => 'REF-01',
+            'alias' => 'Headquarters',
+        ]);
+
+        $result = $this->queryGraphQL(<<<GRAPHQL
+            query {
+                SelectableValues(schema_name: "Computer", property: "location", search: "REF-01", entity: $entity_id) {
+                    values { type id label code alias product_number }
+                    next_cursor
+                }
+            }
+        GRAPHQL);
+
+        $this->assertArrayNotHasKey('errors', $result);
+        $this->assertSame(
+            [
+                'values' => [[
+                    'type' => Location::class,
+                    'id' => $location->getID(),
+                    'label' => 'Selectable A',
+                    'code' => 'REF-01',
+                    'alias' => 'Headquarters',
+                    'product_number' => null,
+                ]],
+                'next_cursor' => null,
+            ],
+            $result['data']['SelectableValues']
+        );
+    }
+
+    public function testGraphQLLocationCodeIsHiddenFromHelpdesk(): void
+    {
+        $entity_id = $this->getTestRootEntity(true);
+        $this->createItem(Location::class, [
+            'name' => 'Selectable A',
+            'entities_id' => $entity_id,
+            'code' => 'REF-01',
+            'alias' => 'Headquarters',
+        ]);
+        $_SESSION['glpiactiveprofile']['interface'] = 'helpdesk';
+
+        $result = $this->queryGraphQL(<<<GRAPHQL
+            query {
+                by_code: SelectableValues(schema_name: "Computer", property: "location", search: "REF-01", entity: $entity_id) {
+                    values { label }
+                }
+                by_alias: SelectableValues(schema_name: "Computer", property: "location", search: "Headquarters", entity: $entity_id) {
+                    values { label code }
+                }
+            }
+        GRAPHQL);
+
+        $this->assertSame([], $result['data']['by_code']['values']);
+        $this->assertSame([['label' => 'Selectable A', 'code' => null]], $result['data']['by_alias']['values']);
+    }
+
+    public function testGraphQLPaginationAndExclusion(): void
+    {
+        $manufacturers = $this->createItems(Manufacturer::class, [
+            ['name' => 'Selectable A'],
+            ['name' => 'Selectable B'],
+            ['name' => 'Selectable C'],
+            ['name' => 'Selectable D'],
+        ]);
+        $arguments = sprintf(
+            'schema_name: "Computer", property: "manufacturer", search: "Selectable", limit: 2, exclude: [%d]',
+            $manufacturers[1]->getID()
+        );
+
+        $first_page = $this->queryGraphQL("query { SelectableValues($arguments) { values { label } next_cursor } }");
+        $first_page = $first_page['data']['SelectableValues'];
+        $this->assertSame(['Selectable A', 'Selectable C'], array_column($first_page['values'], 'label'));
+        $this->assertNotNull($first_page['next_cursor']);
+
+        $second_page = $this->queryGraphQL(
+            "query { SelectableValues($arguments, cursor: \"{$first_page['next_cursor']}\") { values { label } next_cursor } }"
+        );
+        $this->assertSame(
+            ['values' => [['label' => 'Selectable D']], 'next_cursor' => null],
+            $second_page['data']['SelectableValues']
+        );
+    }
+
+    public function testGraphQLCanBeCombinedWithOtherQueries(): void
+    {
+        $this->createItem(Manufacturer::class, ['name' => 'Selectable A']);
+
+        $result = $this->queryGraphQL(<<<GRAPHQL
+            query {
+                SelectableValues(schema_name: "Computer", property: "manufacturer", search: "Selectable") { values { label } }
+                Computer(id: 1) { id name }
+            }
+        GRAPHQL);
+
+        $this->assertSame([['label' => 'Selectable A']], $result['data']['SelectableValues']['values']);
+        $this->assertSame([['id' => 1, 'name' => '_test_pc01']], $result['data']['Computer']);
+    }
+
+    /**
+     * @return iterable<string, array{entity_right: int, comment: string|null}>
+     */
+    public static function graphQLEntityRightProvider(): iterable
+    {
+        yield 'with right' => ['entity_right' => READ, 'comment' => 'Restricted comment'];
+        yield 'without right' => ['entity_right' => 0, 'comment' => null];
+    }
+
+    #[DataProvider('graphQLEntityRightProvider')]
+    public function testGraphQLEntityFieldsDependOnRight(int $entity_right, ?string $comment): void
+    {
+        global $DB;
+
+        $root = getItemByTypeName(Entity::class, '_test_root_entity');
+        $DB->update(Entity::getTable(), ['comment' => 'Restricted comment'], ['id' => $root->getID()]);
+        $this->createItem(Location::class, ['name' => 'Selectable root', 'entities_id' => $root->getID()]);
+        $_SESSION['glpiactiveprofile'][Entity::$rightname] = $entity_right;
+
+        $result = $this->queryGraphQL(<<<GRAPHQL
+            query {
+                SelectableValues(schema_name: "Computer", property: "location", search: "Selectable", entity: {$root->getID()}) {
+                    values { entity { id name completename comment } }
+                }
+            }
+        GRAPHQL);
+
+        $this->assertArrayNotHasKey('errors', $result);
+        $this->assertSame(
+            [[
+                'entity' => [
+                    'id' => $root->getID(),
+                    'name' => $root->fields['name'],
+                    'completename' => $root->fields['completename'],
+                    'comment' => $comment,
+                ],
+            ]],
+            $result['data']['SelectableValues']['values']
+        );
+    }
+
+    public function testGraphQLInaccessibleParentEntityIsNullAsInOtherQueries(): void
+    {
+        $root_id = $this->getTestRootEntity(true);
+        $child_id = getItemByTypeName(Entity::class, '_test_child_1', true);
+        $location = $this->createItem(Location::class, ['name' => 'Selectable root', 'entities_id' => $root_id, 'is_recursive' => 1]);
+        $computer = $this->createItem(Computer::class, [
+            'name' => 'Computer',
+            'entities_id' => $child_id,
+            'locations_id' => $location->getID(),
+        ]);
+        $this->setEntity($child_id, false);
+
+        $result = $this->queryGraphQL(<<<GRAPHQL
+            query {
+                SelectableValues(schema_name: "Computer", property: "location", search: "Selectable") {
+                    values { label entity { id name } }
+                }
+                Computer(id: {$computer->getID()}) { location { name entity { id name } } }
+            }
+        GRAPHQL);
+
+        $this->assertArrayNotHasKey('errors', $result);
+        $this->assertSame([['label' => 'Selectable root', 'entity' => null]], $result['data']['SelectableValues']['values']);
+        $this->assertSame([['location' => ['name' => 'Selectable root', 'entity' => null]]], $result['data']['Computer']);
+    }
+
+    public function testGraphQLRequiresCreateRight(): void
+    {
+        $_SESSION['glpiactiveprofile'][Computer::$rightname] = READ | UPDATE;
+
+        $result = $this->queryGraphQL(
+            'query { SelectableValues(schema_name: "Computer", property: "manufacturer") { values { id } } }'
+        );
+
+        $this->assertNull($result['data']['SelectableValues']);
+        $this->assertSame("You don't have permission to perform this action.", $result['errors'][0]['message']);
+    }
+
+    /**
+     * @return iterable<string, array{arguments: string, message: string}>
+     */
+    public static function invalidGraphQLQueryProvider(): iterable
+    {
+        yield 'missing schema' => ['arguments' => 'property: "location"', 'message' => 'Not found'];
+        yield 'unknown schema' => ['arguments' => 'schema_name: "NotASchema", property: "location"', 'message' => 'Not found'];
+        yield 'unknown property' => ['arguments' => 'schema_name: "Computer", property: "not_a_property"', 'message' => 'Not found'];
+        yield 'not selectable' => ['arguments' => 'schema_name: "Computer", property: "user"', 'message' => 'This property is not selectable'];
+        yield 'invalid limit' => ['arguments' => 'schema_name: "Computer", property: "location", limit: 0', 'message' => 'Invalid value for the `limit` parameter'];
+        yield 'invalid exclusion' => ['arguments' => 'schema_name: "Computer", property: "location", exclude: [0]', 'message' => 'Invalid value for the `exclude` parameter'];
+    }
+
+    #[DataProvider('invalidGraphQLQueryProvider')]
+    public function testInvalidGraphQLQuery(string $arguments, string $message): void
+    {
+        $result = $this->queryGraphQL("query { SelectableValues($arguments) { values { id } } }");
+
+        $this->assertNull($result['data']['SelectableValues']);
+        $this->assertSame($message, $result['errors'][0]['message']);
+    }
+
+    public function testGraphQLQueryIsNotAvailableBeforeVersion24(): void
+    {
+        $fields = static fn(string $version): array => array_keys(
+            (new SchemaGenerator($version))->getSchema()->getQueryType()->getFields()
+        );
+
+        $this->assertNotContains('SelectableValues', $fields('2.3.0'));
+        $this->assertContains('SelectableValues', $fields('2.4.0'));
     }
 }
