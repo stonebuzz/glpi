@@ -329,6 +329,43 @@ class SelectableValuesControllerTest extends HLAPITestCase
         $this->assertSame([], array_diff($ids, $found_ids));
     }
 
+    public function testPaginationWithLegacyEncodedLabels(): void
+    {
+        global $DB;
+
+        foreach (['Selectable R&#38;D', 'Selectable R&A', 'Selectable R&Z'] as $name) {
+            $DB->insert(Manufacturer::getTable(), ['name' => $name]);
+        }
+        $DB->setMustUnsanitizeData(true);
+
+        $labels = [];
+        $cursor = null;
+        for ($page = 0; $page < 3; $page++) {
+            $result = $this->fetch('Computer/manufacturer', ['search' => 'Selectable', 'limit' => 1, 'cursor' => $cursor]);
+            $labels = [...$labels, ...array_column($result['values'], 'label')];
+            $cursor = ((array) ($result['headers']['GLPI-Next-Cursor'] ?? []))[0] ?? null;
+        }
+
+        $this->assertSame(['Selectable R&D', 'Selectable R&A', 'Selectable R&Z'], $labels);
+        $this->assertNull($cursor);
+    }
+
+    public function testLegacyEncodedCompleteNamesAreDecoded(): void
+    {
+        global $DB;
+
+        $entity_id = getItemByTypeName(Entity::class, '_test_child_1', true);
+        $location = $this->createItem(Location::class, ['name' => 'Selectable room', 'entities_id' => $entity_id]);
+        $DB->update(Location::getTable(), ['completename' => 'Selectable R&#38;D > Room'], ['id' => $location->getID()]);
+        $DB->update(Entity::getTable(), ['completename' => 'Root > R&#38;D'], ['id' => $entity_id]);
+        $DB->setMustUnsanitizeData(true);
+
+        $value = $this->fetch('Computer/location', ['search' => 'Selectable', 'entity' => $entity_id])['values'][0];
+
+        $this->assertSame('Selectable R&D > Room', $value['label']);
+        $this->assertSame('Root > R&D', $value['entity']['completename']);
+    }
+
     public function testExcludedValuesAreNotReturned(): void
     {
         $excluded = $this->createItem(Manufacturer::class, ['name' => 'Selectable excluded']);

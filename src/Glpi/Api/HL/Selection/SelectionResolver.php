@@ -40,8 +40,11 @@ use DropdownTranslation;
 use Entity;
 use Glpi\Api\HL\APIException;
 use Glpi\Api\HL\Search\CursorPagination;
+use Glpi\DBAL\QueryExpression;
 use Search;
 use Session;
+
+use function Safe\hex2bin;
 
 /**
  * @internal
@@ -49,7 +52,7 @@ use Session;
 final class SelectionResolver
 {
     private const TRANSLATION_ALIAS = 'label_translation';
-    private const ENTITY_ALIAS = 'value_entity';
+    private const CURSOR_LABEL_ALIAS = 'cursor_label';
     private const REFERENCE_PREFIX = 'reference_';
 
     /**
@@ -69,13 +72,12 @@ final class SelectionResolver
         $criteria = [
             'SELECT'   => [
                 "$table.id",
-                "$table.{$source->label_field} AS label",
+                // Not aliased because DBmysql relies on the `completename` key to decode the legacy encoded values
+                "$table.{$source->label_field}",
+                // Hex-encoded because DBmysql may decode the fetched strings, but the cursor must hold the exact stored value
+                new QueryExpression('HEX(' . $db::quoteName("$table.{$source->label_field}") . ')', self::CURSOR_LABEL_ALIAS),
                 ...($is_translated ? [self::TRANSLATION_ALIAS . '.value AS translated_label'] : []),
-                ...($source->has_entity ? [
-                    self::ENTITY_ALIAS . '.id AS entity_id',
-                    self::ENTITY_ALIAS . '.name AS entity_name',
-                    self::ENTITY_ALIAS . '.completename AS entity_completename',
-                ] : []),
+                ...($source->has_entity ? ["$table." . Entity::getForeignKeyField() . ' AS entity_id'] : []),
                 ...array_map(
                     static fn(string $name, string $field): string => "$table.$field AS " . self::REFERENCE_PREFIX . $name,
                     array_keys($context->reference_fields),
@@ -102,28 +104,24 @@ final class SelectionResolver
         $left_joins = [
             ...$source->left_joins,
             ...($is_translated ? self::getTranslationJoin($source) : []),
-            ...($source->has_entity ? self::getEntityJoin($source) : []),
         ];
         if ($left_joins !== []) {
             $criteria['LEFT JOIN'] = $left_joins;
         }
 
-        /** @var list<array{id: int, label: string|null, ...<string, mixed>}> $rows */
+        /** @var list<array{id: int, cursor_label: string|null, ...<string, mixed>}> $rows */
         $rows = array_values(iterator_to_array($db->request($criteria), false));
         $page_rows = array_slice($rows, 0, $context->limit);
+        $entities = self::getEntities(array_values(array_unique(array_column($page_rows, 'entity_id'))), $db);
 
         return new SelectionPage(
             values: array_map(
                 static fn(array $row): array => [
                     'type'  => $source->itemtype,
                     'id'    => (int) $row['id'],
-                    'label' => (string) (($row['translated_label'] ?? '') !== '' ? $row['translated_label'] : $row['label']),
+                    'label' => (string) (($row['translated_label'] ?? '') !== '' ? $row['translated_label'] : $row[$source->label_field]),
                     ...self::getReferenceValues($row, $context),
-                    ...(isset($row['entity_id']) ? ['entity' => [
-                        'id'           => (int) $row['entity_id'],
-                        'name'         => (string) ($row['entity_name'] ?? ''),
-                        'completename' => (string) ($row['entity_completename'] ?? ''),
-                    ]] : []),
+                    ...(isset($row['entity_id'], $entities[$row['entity_id']]) ? ['entity' => $entities[$row['entity_id']]] : []),
                 ],
                 $page_rows
             ),
@@ -194,13 +192,16 @@ final class SelectionResolver
     }
 
     /**
-     * @param array{id: int, label: string|null} $row
+     * @param array{id: int, cursor_label: string|null, ...<string, mixed>} $row
      */
     private static function getNextCursor(array $row, SelectionSource $source): string
     {
         return CursorPagination::generateCursorToken(
             CursorPagination::TYPE_NEXT,
-            [$source->label_field => $row['label'], 'id' => $row['id']],
+            [
+                $source->label_field => $row[self::CURSOR_LABEL_ALIAS] === null ? null : hex2bin($row[self::CURSOR_LABEL_ALIAS]),
+                'id' => $row['id'],
+            ],
             self::getSortOrder($source)
         );
     }
@@ -228,17 +229,29 @@ final class SelectionResolver
     }
 
     /**
-     * @return array<string, mixed>
+     * @param list<int> $ids
+     * @return array<int, array{id: int, name: string, completename: string}> Entities keyed by ID
      */
-    private static function getEntityJoin(SelectionSource $source): array
+    private static function getEntities(array $ids, DBmysql $db): array
     {
-        return [
-            Entity::getTable() . ' AS ' . self::ENTITY_ALIAS => [
-                'ON' => [
-                    self::ENTITY_ALIAS            => 'id',
-                    $source->itemtype::getTable() => Entity::getForeignKeyField(),
-                ],
-            ],
-        ];
+        if ($ids === []) {
+            return [];
+        }
+
+        $entities = [];
+        $rows = $db->request([
+            'SELECT' => ['id', 'name', 'completename'],
+            'FROM'   => Entity::getTable(),
+            'WHERE'  => ['id' => $ids],
+        ]);
+        foreach ($rows as $row) {
+            $entities[(int) $row['id']] = [
+                'id'           => (int) $row['id'],
+                'name'         => (string) $row['name'],
+                'completename' => (string) $row['completename'],
+            ];
+        }
+
+        return $entities;
     }
 }
