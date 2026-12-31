@@ -7,6 +7,8 @@ The present file will list all changes made to the project; according to the
 
 ### Added
 - `color` and `is_finished` properties added to the `status` property of `Project` and `ProjectTask` schemas in High-Level API v2.4.
+- `/SelectableValues/{schema_name}/{property}` endpoint in High-Level API v2.4 to list the values that can be selected for some `Computer` properties.
+- `SelectableValues` query in the GraphQL API v2.4 to list the values that can be selected for some `Computer` properties.
 
 ### Changed
 - The "Other financial and administrative information" report now includes the licenses that are not linked to any software, so its totals can change.

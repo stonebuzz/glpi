@@ -125528,5 +125528,122 @@
                 }
             ]
         }
+    },
+    "/SelectableValues/{schema_name}/{property}": {
+        "get": {
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/SelectableValue"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "parameters": [
+                {
+                    "name": "id",
+                    "description": "The ID of the item being updated. Omit it when creating an item.",
+                    "in": "query",
+                    "required": false,
+                    "schema": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "example": null
+                },
+                {
+                    "name": "entity",
+                    "description": "The entity of the item being created. Defaults to the active entity. Ignored when an ID is given.",
+                    "in": "query",
+                    "required": false,
+                    "schema": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "example": null
+                },
+                {
+                    "name": "search",
+                    "description": "The text to search in the labels and in the properties of the target schema with the `x-reference` extension",
+                    "in": "query",
+                    "required": false,
+                    "schema": {
+                        "type": "string",
+                        "format": "string"
+                    },
+                    "example": null
+                },
+                {
+                    "name": "exclude[]",
+                    "description": "The IDs of the values to exclude",
+                    "in": "query",
+                    "required": false,
+                    "schema": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    "example": null
+                },
+                {
+                    "name": "limit",
+                    "description": "The maximum number of values to return, up to 100",
+                    "in": "query",
+                    "required": false,
+                    "schema": {
+                        "type": "integer",
+                        "format": "int32",
+                        "default": 20
+                    },
+                    "example": null
+                },
+                {
+                    "name": "cursor",
+                    "description": "The cursor returned with the previous page. The other parameters must not change between pages.",
+                    "in": "query",
+                    "required": false,
+                    "schema": {
+                        "type": "string",
+                        "format": "string"
+                    },
+                    "example": null
+                },
+                {
+                    "name": "schema_name",
+                    "description": "",
+                    "in": "path",
+                    "required": true,
+                    "schema": {
+                        "type": "string",
+                        "pattern": "\\w+"
+                    }
+                },
+                {
+                    "name": "property",
+                    "description": "",
+                    "in": "path",
+                    "required": true,
+                    "schema": {
+                        "type": "string",
+                        "pattern": "\\w+"
+                    }
+                }
+            ],
+            "security": [
+                {
+                    "oauth": [
+                        "api"
+                    ]
+                }
+            ]
+        }
     }
 }

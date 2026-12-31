@@ -34,6 +34,8 @@
 
 namespace Glpi\Api\HL\Search;
 
+use Closure;
+use DBmysql;
 use Glpi\Api\HL\APIException;
 use Glpi\Api\HL\Search;
 use Glpi\DBAL\QueryExpression;
@@ -134,10 +136,26 @@ final class CursorPagination
      */
     public static function getCriteriaFromCursor(array $cursor_params, Search $search): array
     {
+        return self::getCriteriaForSortOrder(
+            $cursor_params,
+            $search->getSortOrder(true),
+            $search->getSQLFieldForProperty(...),
+            $search->getDBRead()
+        );
+    }
+
+    /**
+     * @param CursorParams $cursor_params Cursor parameters returned by {@link self::decodeCursorToken()}
+     * @param array<string, 'ASC'|'DESC'> $expected_sort Sort order of the current request
+     * @param Closure(string): string $sql_field_resolver Gives the SQL field of a sorted property
+     * @return array<QueryExpression> WHERE criteria to fetch the records after (or before for a 'previous' cursor) the cursor position
+     * @throws APIException
+     */
+    public static function getCriteriaForSortOrder(array $cursor_params, array $expected_sort, Closure $sql_field_resolver, DBmysql $db): array
+    {
         $cursor_type = $cursor_params['type'];
 
         // The cursor must have been generated for the same sort order as the current request. Otherwise, the position is meaningless.
-        $expected_sort = $search->getSortOrder(true);
         $cursor_sort = array_column($cursor_params['sort'], 'direction', 'field');
         if ($cursor_sort !== $expected_sort) {
             throw new APIException(
@@ -147,14 +165,13 @@ final class CursorPagination
             );
         }
 
-        $db = $search->getDBRead();
         // Build a lexicographic comparison: (a > va) OR (a = va AND b > vb) OR (a = va AND b = vb AND c > vc)...
         // A row value comparison like (a, b) > (va, vb) would be shorter, but it cannot handle mixed directions properly and gives NULL if any value is NULL.
         // MySQL considers NULL lower than any other value, so NULLs come first in ASC sorts and last in DESC sorts.
         $or_conditions = [];
         $equal_conditions = [];
         foreach ($cursor_params['sort'] as $field) {
-            $sql_field = $db::quoteName($search->getSQLFieldForProperty($field['field']));
+            $sql_field = $db::quoteName($sql_field_resolver($field['field']));
             $direction = $field['direction'];
             if ($cursor_type === self::TYPE_PREVIOUS) {
                 // Reading backwards is the same as reading forwards with the reversed sort

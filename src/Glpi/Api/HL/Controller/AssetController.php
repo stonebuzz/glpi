@@ -68,6 +68,7 @@ use Glpi\Api\HL\Middleware\ResultFormatterMiddleware;
 use Glpi\Api\HL\ResourceAccessor;
 use Glpi\Api\HL\Route;
 use Glpi\Api\HL\RouteVersion;
+use Glpi\Api\HL\Selection\StateProvider;
 use Glpi\Asset\Asset_PeripheralAsset;
 use Glpi\Http\JSONResponse;
 use Glpi\Http\Request;
@@ -653,10 +654,10 @@ final class AssetController extends AbstractController
                 ],
                 'name' => ['type' => Doc\Schema::TYPE_STRING],
                 'comment' => ['type' => Doc\Schema::TYPE_STRING],
-                'status' => $state_property,
+                'status' => $state_property + ['x-selectable' => ['provider' => StateProvider::class]],
                 'entity' => $entity_property,
                 'is_recursive' => ['type' => Doc\Schema::TYPE_BOOLEAN],
-                'manufacturer' => $manufacturer_property,
+                'manufacturer' => $manufacturer_property + ['x-selectable' => true],
                 'user' => $user_property,
                 'user_tech' => $user_tech_property,
                 'contact' => ['type' => Doc\Schema::TYPE_STRING],
@@ -666,9 +667,9 @@ final class AssetController extends AbstractController
                 'is_deleted' => ['type' => Doc\Schema::TYPE_BOOLEAN],
                 'date_creation' => ['type' => Doc\Schema::TYPE_STRING, 'format' => Doc\Schema::FORMAT_STRING_DATE_TIME],
                 'date_mod' => ['type' => Doc\Schema::TYPE_STRING, 'format' => Doc\Schema::FORMAT_STRING_DATE_TIME],
-                'location' => $location_property,
-                'type' => self::getDropdownTypeSchema(class: ComputerType::class, full_schema: 'ComputerType'),
-                'model' => self::getDropdownTypeSchema(class: ComputerModel::class, full_schema: 'ComputerModel'),
+                'location' => $location_property + ['x-selectable' => true],
+                'type' => self::getDropdownTypeSchema(class: ComputerType::class, full_schema: 'ComputerType', params: ['x-selectable' => true]),
+                'model' => self::getDropdownTypeSchema(class: ComputerModel::class, full_schema: 'ComputerModel', params: ['x-selectable' => true]),
                 'group' => $fn_get_group_property(Computer::class),
                 'group_tech' => $fn_get_group_tech_property(Computer::class),
                 'uuid' => [
@@ -676,8 +677,8 @@ final class AssetController extends AbstractController
                     'pattern' => Doc\Schema::PATTERN_UUIDV4,
                     'readOnly' => true,
                 ],
-                'network' => $network_property,
-                'autoupdatesystem' => $autoupdatesystem_property,
+                'network' => $network_property + ['x-selectable' => true],
+                'autoupdatesystem' => $autoupdatesystem_property + ['x-selectable' => true],
                 'is_template' => [
                     'x-version-introduced' => '2.3.0',
                     'type' => Doc\Schema::TYPE_BOOLEAN,

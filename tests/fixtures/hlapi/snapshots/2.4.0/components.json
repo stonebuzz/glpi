@@ -4323,7 +4323,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "State"
+                    "x-full-schema": "State",
+                    "x-selectable": true
                 },
                 "entity": {
                     "type": "object",
@@ -4360,7 +4361,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "Manufacturer"
+                    "x-full-schema": "Manufacturer",
+                    "x-selectable": true
                 },
                 "user": {
                     "type": "object",
@@ -4428,7 +4430,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "Location"
+                    "x-full-schema": "Location",
+                    "x-selectable": true
                 },
                 "type": {
                     "type": "object",
@@ -4443,7 +4446,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "ComputerType"
+                    "x-full-schema": "ComputerType",
+                    "x-selectable": true
                 },
                 "model": {
                     "type": "object",
@@ -4458,7 +4462,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "ComputerModel"
+                    "x-full-schema": "ComputerModel",
+                    "x-selectable": true
                 },
                 "group": {
                     "type": "array",
@@ -4512,7 +4517,8 @@
                             "type": "string",
                             "readOnly": true
                         }
-                    }
+                    },
+                    "x-selectable": true
                 },
                 "autoupdatesystem": {
                     "type": "object",
@@ -4527,7 +4533,8 @@
                             "readOnly": true
                         }
                     },
-                    "x-full-schema": "AutoUpdateSystem"
+                    "x-full-schema": "AutoUpdateSystem",
+                    "x-selectable": true
                 },
                 "is_template": {
                     "type": "boolean",
@@ -4574,7 +4581,8 @@
                 },
                 "product_number": {
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 255,
+                    "x-reference": true
                 },
                 "weight": {
                     "type": "integer",
@@ -12283,10 +12291,12 @@
                     "readOnly": true
                 },
                 "code": {
-                    "type": "string"
+                    "type": "string",
+                    "x-reference": true
                 },
                 "alias": {
-                    "type": "string"
+                    "type": "string",
+                    "x-reference": true
                 },
                 "comment": {
                     "type": "string"
@@ -21625,6 +21635,108 @@
             "required": [
                 "snmp_version"
             ]
+        },
+        "SelectableValue": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer",
+                    "format": "int64",
+                    "readOnly": true
+                },
+                "label": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "alias": {
+                    "type": "string"
+                },
+                "product_number": {
+                    "type": "string"
+                },
+                "entity": {
+                    "type": "object",
+                    "x-itemtype": "Entity",
+                    "x-full-schema": "Entity",
+                    "properties": {
+                        "id": {
+                            "type": "integer",
+                            "format": "int64",
+                            "readOnly": true
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "completename": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "SelectableValues": {
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "x-full-schema": "SelectableValue",
+                        "properties": {
+                            "type": {
+                                "type": "string"
+                            },
+                            "id": {
+                                "type": "integer",
+                                "format": "int64",
+                                "readOnly": true
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "code": {
+                                "type": "string",
+                                "description": "Only present for locations, in the standard interface"
+                            },
+                            "alias": {
+                                "type": "string",
+                                "description": "Only present for locations"
+                            },
+                            "product_number": {
+                                "type": "string",
+                                "description": "Only present for models"
+                            },
+                            "entity": {
+                                "type": "object",
+                                "description": "The entity of the value, only present if the values of this type belong to an entity",
+                                "x-itemtype": "Entity",
+                                "x-full-schema": "Entity",
+                                "properties": {
+                                    "id": {
+                                        "type": "integer",
+                                        "format": "int64",
+                                        "readOnly": true
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "completename": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                }
+            }
         },
         "Sensor": {
             "x-itemtype": "DeviceSensor",

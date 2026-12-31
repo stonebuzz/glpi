@@ -160,6 +160,23 @@ query {
 }
 ```
 
+Example listing the values that can be selected for a property:
+```graphql
+query {
+    SelectableValues(schema_name: "Computer", property: "location", search: "Paris", limit: 20) {
+        values {
+            id
+            label
+            code
+        }
+        next_cursor
+    }
+}
+```
+Only the properties with the `x-selectable` extension in the OpenAPI documentation are supported.
+Pass the ID of the item in the `id` argument when updating an existing item.
+To get the next page, repeat the query with the returned `next_cursor` in the `cursor` argument.
+
 You can explore the schemas using standard GraphQL requests like:
 ```graphql
 query {
